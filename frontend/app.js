@@ -1,6 +1,7 @@
 const state = {
   lastResponse: null,
   history: [],
+  uploadSessionId: null,
 };
 
 const el = (id) => document.getElementById(id);
@@ -63,6 +64,18 @@ function renderCitations(citations) {
 }
 
 function renderAuditLog(audit) {
+  const totalGrades = audit.chunk_grades.length;
+  const relevantGrades = audit.chunk_grades.filter((g) => g.grade === "Relevant").length;
+  const irrelevantGrades = totalGrades - relevantGrades;
+  const claimCount = audit.verification.claims.length;
+  const supportedClaims = audit.verification.claims.filter((c) => c.status === "supported").length;
+  el("audit-summary").innerHTML = `
+    <span class="metric-chip"><strong>${audit.retries_used}</strong> rewrite(s)</span>
+    <span class="metric-chip"><strong>${relevantGrades}</strong> relevant / <strong>${irrelevantGrades}</strong> filtered</span>
+    <span class="metric-chip">Filtered ratio <strong>${totalGrades ? `${((irrelevantGrades / totalGrades) * 100).toFixed(0)}%` : "—"}</strong></span>
+    <span class="metric-chip">Grounded claims <strong>${claimCount ? `${supportedClaims}/${claimCount}` : "0"}</strong></span>
+  `;
+
   el("tab-transitions").innerHTML = `
     <table>
       <thead><tr><th>Round</th><th>From</th><th>To</th><th>Time (ms)</th><th>Detail</th></tr></thead>
@@ -152,6 +165,38 @@ function renderAuditLog(audit) {
     <p class="rationale"><strong>Verification Summary:</strong> ${escapeHtml(v.summary)}</p>
     ${claimsHtml}
   `;
+
+  renderProgress(audit.state_transitions);
+}
+
+function renderProgress(transitions) {
+  const panel = el("progress-panel");
+  panel.classList.remove("hidden");
+  const list = el("workflow-progress");
+  list.innerHTML = transitions.map((transition, index) => {
+    const last = index === transitions.length - 1;
+    const stateClass = last ? "current" : "done";
+    return `<li class="${stateClass}" title="${escapeHtml(transition.detail)}"><span class="workflow-dot"></span>${escapeHtml(transition.to_state)}</li>`;
+  }).join("");
+  el("progress-current").textContent = transitions.length
+    ? `${transitions[transitions.length - 1].to_state} · ${transitions[transitions.length - 1].detail}`
+    : "Waiting to start";
+}
+
+function showLiveTransition(transition) {
+  const panel = el("progress-panel");
+  panel.classList.remove("hidden");
+  const list = el("workflow-progress");
+  list.querySelectorAll("li").forEach((item) => {
+    item.classList.remove("current");
+    item.classList.add("done");
+  });
+  const item = document.createElement("li");
+  item.className = "current";
+  item.title = transition.detail;
+  item.innerHTML = `<span class="workflow-dot"></span>${escapeHtml(transition.to_state)}`;
+  list.appendChild(item);
+  el("progress-current").textContent = `${transition.to_state} · ${transition.detail}`;
 }
 
 function renderResponse(data) {
@@ -160,7 +205,7 @@ function renderResponse(data) {
   el("result-area").classList.remove("hidden");
 
   const statusBadge = el("status-badge");
-  statusBadge.textContent = data.status === "answered" ? "Verified Answer" : "Insufficient Evidence";
+  statusBadge.textContent = data.status === "answered" ? "Verified Final Answer" : "Insufficient Evidence";
   statusBadge.className = data.status === "answered" ? "pill pill-ok" : "pill pill-warn";
 
   const confBadge = el("confidence-badge");
@@ -205,6 +250,10 @@ async function submitQuestion(question) {
   const btn = el("submit-btn");
   btn.disabled = true;
   btn.textContent = "Running…";
+  el("result-area").classList.remove("hidden");
+  el("workflow-progress").replaceChildren();
+  el("progress-panel").classList.remove("hidden");
+  el("progress-current").textContent = "Starting workflow…";
 
   try {
     const payload = {
@@ -212,7 +261,8 @@ async function submitQuestion(question) {
       top_k: Number(el("top-k-input").value) || 5,
       max_retries: Number(el("max-retries-input").value) || 2,
     };
-    const resp = await fetch(`${apiBase()}/ask`, {
+    if (state.uploadSessionId) payload.upload_session_id = state.uploadSessionId;
+    const resp = await fetch(`${apiBase()}/ask/stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -221,7 +271,26 @@ async function submitQuestion(question) {
       const errBody = await resp.text();
       throw new Error(`HTTP ${resp.status}: ${errBody}`);
     }
-    const data = await resp.json();
+    if (!resp.body) throw new Error("Streaming response is unavailable in this browser.");
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let data = null;
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        if (event.type === "transition") showLiveTransition(event.data);
+        else if (event.type === "result") data = event.data;
+        else if (event.type === "error") throw new Error(event.detail);
+      }
+      if (done) break;
+    }
+    if (!data) throw new Error("The workflow ended without a response.");
     renderResponse(data);
     addHistory(question, data);
   } catch (err) {
@@ -231,6 +300,45 @@ async function submitQuestion(question) {
     btn.disabled = false;
     btn.textContent = "Run Self-Corrective RAG";
   }
+}
+
+async function uploadSelectedFiles() {
+  const files = Array.from(el("upload-input").files || []);
+  if (!files.length) {
+    el("upload-status").textContent = "Choose one or more files first.";
+    return;
+  }
+  const button = el("upload-btn");
+  button.disabled = true;
+  button.textContent = "Indexing…";
+  el("upload-status").textContent = `Uploading ${files.length} file(s)…`;
+  try {
+    const form = new FormData();
+    files.forEach((file) => form.append("files", file));
+    const url = new URL(`${apiBase()}/uploads`, window.location.href);
+    if (state.uploadSessionId) url.searchParams.set("session_id", state.uploadSessionId);
+    const response = await fetch(url, { method: "POST", body: form });
+    if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+    const result = await response.json();
+    state.uploadSessionId = result.session_id;
+    el("upload-status").textContent = `${result.total_uploaded_chunks} session chunk(s) indexed; ${result.issues.length} ingestion issue(s). Uploaded content supplements the approved corpus for your queries.`;
+    el("clear-uploads-btn").classList.remove("hidden");
+    el("upload-input").value = "";
+  } catch (error) {
+    el("upload-status").textContent = `Upload failed: ${error.message}`;
+  } finally {
+    button.disabled = false;
+    button.textContent = "Index selected files";
+  }
+}
+
+async function clearUploadedSession() {
+  if (state.uploadSessionId) {
+    await fetch(`${apiBase()}/uploads/${encodeURIComponent(state.uploadSessionId)}`, { method: "DELETE" });
+  }
+  state.uploadSessionId = null;
+  el("clear-uploads-btn").classList.add("hidden");
+  el("upload-status").textContent = "Uploaded session cleared. The approved corpus remains unchanged.";
 }
 
 el("ask-form").addEventListener("submit", (e) => {
@@ -257,14 +365,34 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
 
 el("export-btn").addEventListener("click", () => {
   if (!state.lastResponse) return;
-  const blob = new Blob([JSON.stringify(state.lastResponse, null, 2)], { type: "application/json" });
+  const responses = state.history.map((item) => item.response);
+  const gradeCounts = responses.flatMap((item) => item.audit_log.chunk_grades)
+    .reduce((counts, grade) => ({ ...counts, [grade.grade]: (counts[grade.grade] || 0) + 1 }), {});
+  const claims = responses.flatMap((item) => item.audit_log.verification.claims);
+  const totalGrades = Object.values(gradeCounts).reduce((sum, count) => sum + count, 0);
+  const report = {
+    generated_at: new Date().toISOString(),
+    latest_response: state.lastResponse,
+    session_responses: responses,
+    session_summary: {
+      query_count: responses.length,
+      rewrite_count: responses.reduce((sum, item) => sum + item.audit_log.retries_used, 0),
+      chunk_grade_counts: gradeCounts,
+      filtered_chunk_ratio: totalGrades ? (gradeCounts.Irrelevant || 0) / totalGrades : 0,
+      grounded_claim_ratio: claims.length ? claims.filter((claim) => claim.status === "supported").length / claims.length : null,
+    },
+  };
+  const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "rag_audit_response.json";
+  a.download = "rag_audit_session_report.json";
   a.click();
   URL.revokeObjectURL(url);
 });
+
+el("upload-btn").addEventListener("click", uploadSelectedFiles);
+el("clear-uploads-btn").addEventListener("click", clearUploadedSession);
 
 el("backend-url-input").addEventListener("change", checkHealth);
 checkHealth();

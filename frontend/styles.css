@@ -63,6 +63,7 @@ body {
 
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; }
+  .results-grid { grid-template-columns: 1fr; }
 }
 
 .panel, .ask-card {
@@ -74,6 +75,23 @@ body {
 }
 
 .panel h2 { font-size: 0.98rem; margin: 0 0 10px; }
+
+.results-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.4fr);
+  gap: 16px;
+  align-items: start;
+}
+.results-grid > .panel { min-width: 0; }
+.audit-panel { overflow: hidden; }
+.audit-summary { display: flex; flex-wrap: wrap; gap: 7px; margin: 0 0 12px; }
+.metric-chip { border-radius: 999px; padding: 4px 9px; background: #edf1f7; color: var(--muted); font-size: 0.75rem; }
+.metric-chip strong { color: var(--text); }
+.workflow-progress { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.workflow-progress li { display: flex; align-items: center; gap: 7px; border: 1px solid var(--border); border-radius: 7px; padding: 7px 9px; font-size: 0.78rem; background: #f8fafc; }
+.workflow-progress li.current { border-color: var(--primary); background: #eef4ff; color: var(--primary); }
+.workflow-progress li.done { border-color: #b7dfc2; background: var(--ok-bg); color: var(--ok-fg); }
+.workflow-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 
 .field-label {
   display: block;
@@ -92,6 +110,9 @@ input[type="number"], input[type="text"], select, textarea {
   font-size: 0.92rem;
   background: #fff;
 }
+input[type="file"] { width: 100%; font: inherit; font-size: 0.82rem; }
+.upload-btn { width: 100%; margin-top: 10px; }
+.text-btn { border: 0; background: transparent; color: var(--primary); padding: 8px 0 0; cursor: pointer; font: inherit; font-size: 0.8rem; }
 
 .hint { font-size: 0.78rem; color: var(--muted); margin: 6px 0 0; }
 

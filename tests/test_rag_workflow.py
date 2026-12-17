@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from fastapi.testclient import TestClient
 import pytest
+import json
 
 import backend_api
 from ingestion_retrieval import Retriever
@@ -268,6 +269,51 @@ def test_fastapi_endpoints_with_real_retriever(real_retriever: Retriever) -> Non
     health_data = health_resp.json()
     assert health_data["status"] == "ok"
     assert health_data["chunks_loaded"] == 4164
+
+
+def test_upload_endpoint_accepts_supported_file_and_rejects_unsupported(monkeypatch: pytest.MonkeyPatch) -> None:
+    indexed_sessions: list[str] = []
+
+    def fake_index_uploads(session_id: str, uploads: list[tuple[str, bytes]], pipeline: object) -> tuple[int, list[str]]:
+        indexed_sessions.append(session_id)
+        backend_api._upload_sessions[session_id] = {
+            "records": [{"chunk_id": f"{session_id}:1", "text": "test"}],
+            "index": object(),
+        }
+        assert uploads == [("report.txt", b"Finance report")]
+        return 1, []
+
+    monkeypatch.setattr(backend_api, "get_pipeline", lambda: object())
+    monkeypatch.setattr(backend_api, "_index_uploads", fake_index_uploads)
+    client = TestClient(backend_api.app)
+
+    rejected = client.post("/uploads", files=[("files", ("payload.exe", b"bad", "application/octet-stream"))])
+    assert rejected.status_code == 415
+
+    uploaded = client.post("/uploads", files=[("files", ("report.txt", b"Finance report", "text/plain"))])
+    assert uploaded.status_code == 200
+    result = uploaded.json()
+    assert result["new_chunks"] == 1
+    assert result["total_uploaded_chunks"] == 1
+    assert result["session_id"] == indexed_sessions[0]
+    client.delete(f"/uploads/{result['session_id']}")
+    assert result["session_id"] not in backend_api._upload_sessions
+
+
+def test_stream_endpoint_emits_transitions_and_final_response(real_retriever: Retriever) -> None:
+    config = RAGConfig(index_path=INDEX_PATH, top_k=3, max_retries=1)
+    backend_api._pipeline = SelfCorrectiveRAG(config=config, retriever=real_retriever)
+    client = TestClient(backend_api.app)
+
+    response = client.post(
+        "/ask/stream",
+        json={"question": "How did imported inflation change from COVID-19 to the West Asia conflict?"},
+    )
+    assert response.status_code == 200
+    events = [json.loads(line) for line in response.text.splitlines() if line.strip()]
+    assert any(event["type"] == "transition" for event in events)
+    assert events[-1]["type"] == "result"
+    assert events[-1]["data"]["audit_log"]["state_transitions"]
 
     ask_resp = client.post(
         "/ask",

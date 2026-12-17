@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 import uvicorn
 
 
@@ -33,6 +33,13 @@ def _default_forwarder(method: str, url: str, body: Optional[bytes]) -> tuple[in
             status_code=502,
             detail=f"Could not reach Member 3 backend at {url}: {exc.reason}",
         ) from exc
+
+
+def _open_raw_forwarder(method: str, url: str, body: bytes, content_type: str):
+    req = urllib.request.Request(
+        url, data=body, headers={"Content-Type": content_type}, method=method,
+    )
+    return urllib.request.urlopen(req, timeout=300.0)
 
 
 def create_frontend_app(
@@ -70,6 +77,50 @@ def create_frontend_app(
         body = await request.body()
         status, payload = proxy_fn("POST", f"{base}/ask", body)
         return JSONResponse(status_code=status, content=payload)
+
+    @frontend_app.post("/api/uploads")
+    async def proxy_uploads(request: Request) -> JSONResponse:
+        body = await request.body()
+        upload_url = f"{base}/uploads"
+        if request.url.query:
+            upload_url = f"{upload_url}?{request.url.query}"
+        try:
+            with _open_raw_forwarder(
+                "POST", upload_url, body, request.headers.get("content-type", "")
+            ) as response:
+                return JSONResponse(status_code=response.status, content=json.loads(response.read()))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            return JSONResponse(status_code=exc.code, content={"detail": detail})
+        except urllib.error.URLError as exc:
+            raise HTTPException(status_code=502, detail=f"Could not reach Member 3 backend: {exc.reason}") from exc
+
+    @frontend_app.delete("/api/uploads/{session_id}")
+    def proxy_clear_uploads(session_id: str) -> JSONResponse:
+        status, payload = proxy_fn("DELETE", f"{base}/uploads/{session_id}", None)
+        return JSONResponse(status_code=status, content=payload)
+
+    @frontend_app.post("/api/ask/stream")
+    async def proxy_stream_ask(request: Request):
+        body = await request.body()
+        try:
+            upstream = _open_raw_forwarder(
+                "POST", f"{base}/ask/stream", body, "application/json"
+            )
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            return JSONResponse(status_code=exc.code, content={"detail": detail})
+        except urllib.error.URLError as exc:
+            raise HTTPException(status_code=502, detail=f"Could not reach Member 3 backend: {exc.reason}") from exc
+
+        def stream_bytes():
+            try:
+                while line := upstream.readline():
+                    yield line
+            finally:
+                upstream.close()
+
+        return StreamingResponse(stream_bytes(), media_type="application/x-ndjson")
 
     return frontend_app
 

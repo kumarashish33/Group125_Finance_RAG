@@ -45,9 +45,21 @@ The local handover has a prefilled `dataset/ingestion_manifest.csv` for use with
 - **Embedding and vector search.** MiniLM provides compact CPU embeddings. L2-normalized embeddings searched with FAISS inner product yield cosine similarity. Exact search makes a reproducible baseline at this corpus size. Cosine similarity is a ranking signal whose scores require calibration for any grading thresholds.
 - **Retrieval.** Start at fixed Top‑5 and measure page-level Recall@5, MRR, and latency on labeled finance questions once the corpus is approved. Include paraphrases, year-specific questions, tables, chart evidence, multi-source questions, and unanswerable prompts. Manually check numerical values against source pages.
 
-## Task B proposal — adaptive retrieval depth
+## Task B enhancement proposals — not implemented
 
-Retrieve an initial three chunks and grade them for answer-bearing evidence. Stop when the graded chunks cover all requested facts, periods and units. Expand to five and then ten when evidence is incomplete, varied across sources, or ambiguously dated. Deduplicate overlapping chunks and carry forward previously graded evidence. Return insufficient evidence to Member 3 when the cap is reached without coverage. Use labeled development questions to tune grader cutoffs, then compare against fixed Top‑5 on a held-out set. Report evidence recall, citation accuracy, abstention on unsupported questions, median retrieved chunks, and p95 latency.
+These are design proposals, not runtime capabilities. The current workflow uses a deterministic heuristic grader, fixed Top-K per retrieval round, and the existing evaluation cases.
+
+### Lightweight local graders
+
+Replace per-passage remote grader calls with a locally run, compact relevance model (for example a DeBERTa NLI model or a MiniLM cross-encoder), retaining deterministic checks for financial entity, period, figure, and unit alignment. Evaluate any candidate against a human-labeled set of finance query/chunk pairs, including wrong-period and wrong-unit near misses. Report precision, recall, F1, false-positive rate on near misses, CPU/GPU latency, and memory alongside the current heuristic baseline. A compact instruction model such as TinyLlama is an alternative to test, not an assumed drop-in replacement. For groundedness, use a small NLI model to score claim/evidence entailment, but retain an explicit numeric/unit/period verifier because generic entailment may miss finance-specific mismatches.
+
+### Adaptive retrieval depth
+
+Estimate query complexity from the number of requested entities, periods, units, and comparison or multi-part clauses. Use that estimate to choose an initial depth (for example, 3 for a simple lookup, 5 for a normal question, and 8 for a multi-part comparison), then grade evidence coverage and expand in bounded steps up to 10 only when requested facts remain uncovered or retrieved support conflicts. Deduplicate overlapping chunks and carry forward previously graded evidence. Return insufficient evidence when the cap is reached without coverage. Tune complexity rules and grader cutoffs on labeled development questions, then compare against fixed Top‑5 on a held-out set. Report evidence recall, citation accuracy, abstention on unsupported questions, median retrieved chunks, and p95 latency.
+
+### Automated red-teaming
+
+Create a reproducible adversarial and out-of-domain suite containing unsupported finance questions, wrong-entity and wrong-period near misses, unit/currency substitutions, contradictory passages, misleading OCR/table layouts, and retrieved text containing prompt-injection instructions. Include paraphrased questions and questions whose answer is absent despite high lexical similarity. Score answer leakage on unanswerable cases, unsupported-claim rate, false-positive groundedness rate, citation correctness, and correct abstention. Keep the suite separate from development prompts and report per-category failures; do not treat a passing synthetic suite as proof of production safety.
 
 ## Literature review contribution
 

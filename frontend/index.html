@@ -42,6 +42,15 @@
         </section>
 
         <section class="panel">
+          <h2>Session Documents</h2>
+          <label class="field-label" for="upload-input">Upload PDF, TXT, PNG, or JPG files</label>
+          <input id="upload-input" type="file" accept=".pdf,.txt,.png,.jpg,.jpeg" multiple />
+          <button id="upload-btn" class="btn btn-secondary upload-btn" type="button">Index selected files</button>
+          <p id="upload-status" class="hint" aria-live="polite">Uploads are isolated to this browser session and are not added to the approved corpus.</p>
+          <button id="clear-uploads-btn" class="text-btn hidden" type="button">Clear uploaded session</button>
+        </section>
+
+        <section class="panel">
           <h2>Sample Questions</h2>
           <div class="sample-list">
             <button class="sample-btn" type="button" data-q="How did the drivers of imported inflation shift from the COVID-19 pandemic to the West Asia conflict?">
@@ -85,37 +94,48 @@
         <div id="error-banner" class="banner banner-error hidden" role="alert"></div>
 
         <section id="result-area" class="hidden">
-          <article class="panel answer-panel">
+          <article id="progress-panel" class="panel progress-panel hidden" aria-live="polite">
             <div class="answer-header">
-              <div class="badges">
-                <span id="status-badge" class="pill">answered</span>
-                <span id="confidence-badge" class="pill">High Confidence</span>
-              </div>
-              <span id="retry-badge" class="meta-text"></span>
+              <h2>Live workflow state</h2>
+              <span id="progress-current" class="meta-text">Waiting to start</span>
             </div>
-            <p id="confidence-rationale" class="rationale"></p>
-            <div id="answer-text" class="answer-body"></div>
+            <ol id="workflow-progress" class="workflow-progress"></ol>
           </article>
+
+          <div class="results-grid">
+            <article class="panel answer-panel">
+              <div class="answer-header">
+                <div class="badges">
+                  <span id="status-badge" class="pill">answered</span>
+                  <span id="confidence-badge" class="pill">High Confidence</span>
+                </div>
+                <span id="retry-badge" class="meta-text"></span>
+              </div>
+              <p id="confidence-rationale" class="rationale"></p>
+              <div id="answer-text" class="answer-body"></div>
+            </article>
+
+            <article class="panel audit-panel">
+              <div class="audit-header">
+                <h2>Self-Correction &amp; Grading Audit Log</h2>
+                <div class="tabs" role="tablist">
+                  <button class="tab-btn active" type="button" data-tab="transitions">Transitions</button>
+                  <button class="tab-btn" type="button" data-tab="queries">Queries</button>
+                  <button class="tab-btn" type="button" data-tab="grades">Chunk Grades</button>
+                  <button class="tab-btn" type="button" data-tab="verification">Groundedness</button>
+                </div>
+              </div>
+              <div id="audit-summary" class="audit-summary"></div>
+              <div id="tab-transitions" class="tab-panel active"></div>
+              <div id="tab-queries" class="tab-panel"></div>
+              <div id="tab-grades" class="tab-panel"></div>
+              <div id="tab-verification" class="tab-panel"></div>
+            </article>
+          </div>
 
           <article class="panel">
             <h2>Citations (<span id="citations-count">0</span>)</h2>
             <div id="citations-list" class="citations-grid"></div>
-          </article>
-
-          <article class="panel">
-            <div class="audit-header">
-              <h2>Audit Log &amp; Self-Correction Trace</h2>
-              <div class="tabs" role="tablist">
-                <button class="tab-btn active" type="button" data-tab="transitions">State Transitions</button>
-                <button class="tab-btn" type="button" data-tab="queries">Queries</button>
-                <button class="tab-btn" type="button" data-tab="grades">Chunk Grades</button>
-                <button class="tab-btn" type="button" data-tab="verification">Claim Verification</button>
-              </div>
-            </div>
-            <div id="tab-transitions" class="tab-panel active"></div>
-            <div id="tab-queries" class="tab-panel"></div>
-            <div id="tab-grades" class="tab-panel"></div>
-            <div id="tab-verification" class="tab-panel"></div>
           </article>
         </section>
       </section>

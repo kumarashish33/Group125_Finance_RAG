@@ -18,6 +18,7 @@ class RAGRequest(BaseModel):
     question: str = Field(..., min_length=1, description="Original user question")
     top_k: Optional[int] = Field(default=None, ge=1, le=20, description="Passages to retrieve per round")
     max_retries: Optional[int] = Field(default=None, ge=1, le=3, description="Query rewrite retry limit (1-3)")
+    upload_session_id: Optional[str] = Field(default=None, description="Optional session-scoped uploaded corpus")
 
 
 class QueryRecord(BaseModel):

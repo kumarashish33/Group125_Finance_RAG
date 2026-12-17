@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from ingestion_retrieval import Retriever
 from rag_config import RAGConfig, validate_max_retries
@@ -115,6 +115,8 @@ class SelfCorrectiveRAG:
         question: str,
         top_k: Optional[int] = None,
         max_retries: Optional[int] = None,
+        retriever: Optional[Any] = None,
+        on_transition: Optional[Callable[[dict[str, Any]], None]] = None,
     ) -> RAGResponse:
         """Execute the full Self-Corrective Agentic RAG workflow on a question."""
         original_question = question.strip()
@@ -139,20 +141,22 @@ class SelfCorrectiveRAG:
         chunk_grades: list[ChunkGradeRecord] = []
         transitions: list[StateTransitionRecord] = []
         relevant_by_id: dict[str, dict[str, Any]] = {}
+        active_retriever = retriever if retriever is not None else self.retriever
         current_state = "INIT"
 
         def transition(to_state: str, round_idx: int, detail: str) -> None:
             nonlocal current_state
-            transitions.append(
-                StateTransitionRecord(
+            record = StateTransitionRecord(
                     from_state=current_state,
                     to_state=to_state,
                     round=round_idx,
                     timestamp_ms=elapsed_ms(),
                     detail=detail,
                 )
-            )
+            transitions.append(record)
             current_state = to_state
+            if on_transition is not None:
+                on_transition(record.model_dump())
 
         current_query = original_question
         rewrite_reason: Optional[str] = None
@@ -173,7 +177,7 @@ class SelfCorrectiveRAG:
                 round_idx,
                 f"Retrieving top-{k} passages for {'rewritten' if is_rewrite else 'original'} query.",
             )
-            hits = self.retriever.search(current_query, k=k)
+            hits = active_retriever.search(current_query, k=k)
 
             transition(
                 "GRADE",

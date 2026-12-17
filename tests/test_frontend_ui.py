@@ -25,6 +25,8 @@ def test_frontend_static_assets_served() -> None:
     js_resp = client.get("/app.js")
     assert js_resp.status_code == 200
     assert "/ask" in js_resp.text
+    assert "/ask/stream" in js_resp.text
+    assert "upload-input" in html_resp.text
 
 
 def test_frontend_api_proxy_routes() -> None:
@@ -70,6 +72,39 @@ def test_frontend_api_proxy_routes() -> None:
     assert ask.status_code == 200
     assert ask.json()["status"] == "answered"
     assert len(calls) == 2
+
+
+def test_frontend_upload_proxy_preserves_multipart_and_session(monkeypatch) -> None:
+    forwarded: list[tuple[str, str, str, bytes]] = []
+
+    class FakeResponse:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self):
+            return b'{"session_id":"0123456789abcdef0123456789abcdef","new_chunks":1,"total_uploaded_chunks":1,"issues":[]}'
+
+    def fake_open(method: str, url: str, body: bytes, content_type: str):
+        forwarded.append((method, url, content_type, body))
+        return FakeResponse()
+
+    monkeypatch.setattr(frontend_server, "_open_raw_forwarder", fake_open)
+    client = TestClient(frontend_server.create_frontend_app())
+    response = client.post(
+        "/api/uploads?session_id=0123456789abcdef0123456789abcdef",
+        files=[("files", ("brief.txt", b"finance", "text/plain"))],
+    )
+
+    assert response.status_code == 200
+    assert forwarded[0][0] == "POST"
+    assert forwarded[0][1].endswith("?session_id=0123456789abcdef0123456789abcdef")
+    assert "multipart/form-data; boundary=" in forwarded[0][2]
+    assert b"brief.txt" in forwarded[0][3]
 
 
 def test_evaluation_harness_runs_on_real_index() -> None:
