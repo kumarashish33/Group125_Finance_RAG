@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Group 125 — Finance &amp; Investment Research RAG</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-badge">G125</span>
+        <div>
+          <h1>Self-Corrective Agentic RAG</h1>
+          <p class="subtitle">Finance &amp; Investment Research Assistant</p>
+        </div>
+      </div>
+      <div class="status-group">
+        <span id="health-pill" class="pill pill-neutral">Checking backend…</span>
+        <button id="export-btn" class="btn btn-secondary" type="button" disabled>Export JSON</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <aside class="sidebar">
+        <section class="panel">
+          <h2>Query Controls</h2>
+          <label class="field-label" for="top-k-input">Top-K Passages</label>
+          <input id="top-k-input" type="number" min="1" max="20" value="5" />
+
+          <label class="field-label" for="max-retries-input">Max Rewrite Retries (1–3)</label>
+          <select id="max-retries-input">
+            <option value="1">1 retry</option>
+            <option value="2" selected>2 retries (default)</option>
+            <option value="3">3 retries</option>
+          </select>
+
+          <label class="field-label" for="backend-url-input">API Base URL</label>
+          <input id="backend-url-input" type="text" value="/api" />
+          <p class="hint">Uses <code>/api</code> proxy by default (works in Codespaces &amp; local).</p>
+        </section>
+
+        <section class="panel">
+          <h2>Sample Questions</h2>
+          <div class="sample-list">
+            <button class="sample-btn" type="button" data-q="How did the drivers of imported inflation shift from the COVID-19 pandemic to the West Asia conflict?">
+              Imported inflation shift (COVID-19 to West Asia)
+            </button>
+            <button class="sample-btn" type="button" data-q="What was the RBI policy repo rate or monetary policy stance in 2025-26?">
+              RBI monetary policy &amp; repo rate
+            </button>
+            <button class="sample-btn" type="button" data-q="What are SEBI investor protection and grievance redressal mechanisms?">
+              SEBI investor protection &amp; ODR
+            </button>
+            <button class="sample-btn sample-btn-warn" type="button" data-q="What was SpaceX Starship orbital payload mass in kilograms during Q4 2026?">
+              Out-of-corpus test (triggers fallback)
+            </button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Session History</h2>
+          <ul id="history-list" class="history-list">
+            <li class="empty-state">No queries run yet.</li>
+          </ul>
+        </section>
+      </aside>
+
+      <section class="workspace">
+        <form id="ask-form" class="ask-card">
+          <label class="sr-only" for="question-input">Ask a finance question</label>
+          <textarea
+            id="question-input"
+            rows="3"
+            placeholder="Ask a finance or investment research question grounded in the approved RBI/SEBI/NSE corpus…"
+            required
+          ></textarea>
+          <div class="ask-actions">
+            <span id="latency-badge" class="meta-text"></span>
+            <button id="submit-btn" class="btn btn-primary" type="submit">Run Self-Corrective RAG</button>
+          </div>
+        </form>
+
+        <div id="error-banner" class="banner banner-error hidden" role="alert"></div>
+
+        <section id="result-area" class="hidden">
+          <article class="panel answer-panel">
+            <div class="answer-header">
+              <div class="badges">
+                <span id="status-badge" class="pill">answered</span>
+                <span id="confidence-badge" class="pill">High Confidence</span>
+              </div>
+              <span id="retry-badge" class="meta-text"></span>
+            </div>
+            <p id="confidence-rationale" class="rationale"></p>
+            <div id="answer-text" class="answer-body"></div>
+          </article>
+
+          <article class="panel">
+            <h2>Citations (<span id="citations-count">0</span>)</h2>
+            <div id="citations-list" class="citations-grid"></div>
+          </article>
+
+          <article class="panel">
+            <div class="audit-header">
+              <h2>Audit Log &amp; Self-Correction Trace</h2>
+              <div class="tabs" role="tablist">
+                <button class="tab-btn active" type="button" data-tab="transitions">State Transitions</button>
+                <button class="tab-btn" type="button" data-tab="queries">Queries</button>
+                <button class="tab-btn" type="button" data-tab="grades">Chunk Grades</button>
+                <button class="tab-btn" type="button" data-tab="verification">Claim Verification</button>
+              </div>
+            </div>
+            <div id="tab-transitions" class="tab-panel active"></div>
+            <div id="tab-queries" class="tab-panel"></div>
+            <div id="tab-grades" class="tab-panel"></div>
+            <div id="tab-verification" class="tab-panel"></div>
+          </article>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
