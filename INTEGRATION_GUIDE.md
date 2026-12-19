@@ -15,6 +15,8 @@ INIT -> RETRIEVE -> GRADE
 
 - **Original Question Preservation:** Every `GRADE`, `GENERATE`, and `VERIFY` step evaluates against `original_question`, even when `REWRITE` issues modified search queries.
 - **Bounded Retries & Early Stopping:** `max_retries` is configurable from `1` to `3` (default `2`). The loop stops immediately once `min_relevant_passages` (default `1`) is met.
+- **Session Upload Retrieval:** The optional `upload_session_id` on a question request merges that session's uploaded-document FAISS hits with the approved corpus results. Uploaded documents are explicitly marked `uploaded_unverified`, remain isolated from the approved index, and are discarded when the backend restarts or the session is cleared.
+- **Live State Events:** `POST /ask/stream` streams newline-delimited JSON (`transition` events followed by a `result` or `error` event). The regular `POST /ask` endpoint remains available for non-streaming callers.
 
 ## 2. Relevance Criteria, Thresholds & Confidence Rubric
 
@@ -56,7 +58,7 @@ Supported `RAG_LLM_PROVIDER` modes:
 
 **Install dependencies:**
 ```sh
-python -m pip install -r requirements.txt fastapi uvicorn pydantic
+python -m pip install -r requirements.txt
 ```
 
 **Start the FastAPI server (for Member 4 UI):**
@@ -71,6 +73,14 @@ python backend_api.py --question "How did the drivers of imported inflation shif
 ```
 
 ## 5. Sample API Requests & Responses
+
+### `POST /uploads`
+
+Send multipart form data with one or more `files` fields. Optionally pass `session_id` as a query parameter to append to an existing upload session. Supported extensions are PDF, TXT, PNG, JPG, and JPEG; limits are 10 files per request, 20 MiB per file, 50 MiB total per request, and 100 MiB cumulative per session. The response includes the session ID, new and total indexed chunks, and extraction issues. `DELETE /uploads/{session_id}` clears the temporary session index.
+
+### `POST /ask/stream`
+
+Send the same JSON payload as `POST /ask`, optionally including `upload_session_id`. Each NDJSON line is either `{"type":"transition","data":...}` or the final `{"type":"result","data":...}`. If provided, the session retriever adds its evidence to the approved corpus search without changing the persistent index.
 
 ### `GET /health`
 ```json
