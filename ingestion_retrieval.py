@@ -51,7 +51,14 @@ def extract(path, scanned_pages, command, language, issues):
         for page in pdf:
             number = page.number + 1
             try:
-                value = page.get_text(sort=True)
+                # Preserve the PDF content stream's reading order across columns.
+                # RBI Bulletin articles repeat a running title and footer in the margins.
+                bounds = page.rect
+                top = page.get_text(clip=bounds + (0, 0, 0, -bounds.height * 0.09))
+                bottom = page.get_text(clip=bounds + (0, bounds.height * 0.92, 0, 0))
+                if re.search(r"(?m)^ARTICLE\s*$", top) and "RBI Bulletin" in bottom:
+                    bounds += (0, bounds.height * 0.09, 0, -bounds.height * 0.08)
+                value = page.get_text(clip=bounds, sort=False)
                 method = "pdf_text"
                 requires_ocr = (
                     not value.strip() if scanned_pages is None else number in scanned_pages

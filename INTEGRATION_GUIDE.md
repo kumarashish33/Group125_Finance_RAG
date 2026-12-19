@@ -87,7 +87,7 @@ Send the same JSON payload as `POST /ask`, optionally including `upload_session_
 {
   "status": "ok",
   "index_path": "indexes/finance-approved.zip",
-  "chunks_loaded": 4164,
+  "chunks_loaded": 4151,
   "llm_provider": "local",
   "llm_model": "local-heuristic-v1",
   "default_top_k": 5,

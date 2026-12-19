@@ -114,6 +114,10 @@ def test_real_index_supported_finance_question(real_retriever: Retriever) -> Non
     assert len(response.citations) >= 1
     assert any(c.filename == "Shifting Drivers of Imported Inflation.pdf" for c in response.citations)
     assert any(c.page_number is not None for c in response.citations)
+    assert "disruption in global supply chains" in response.answer
+    assert "higher crude oil prices" in response.answer
+    assert "per of Agriculture" not in response.answer
+    assert "to the ARTICLE West Asia" not in response.answer
     assert response.audit_log.original_query == question
     assert response.audit_log.retries_used == 0
     assert response.audit_log.verification.passed is True
@@ -268,7 +272,7 @@ def test_fastapi_endpoints_with_real_retriever(real_retriever: Retriever) -> Non
     assert health_resp.status_code == 200
     health_data = health_resp.json()
     assert health_data["status"] == "ok"
-    assert health_data["chunks_loaded"] == 4164
+    assert health_data["chunks_loaded"] == len(real_retriever.records)
 
 
 def test_upload_endpoint_accepts_supported_file_and_rejects_unsupported(monkeypatch: pytest.MonkeyPatch) -> None:

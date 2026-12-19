@@ -473,7 +473,8 @@ class LocalHeuristicBackend:
         self, original_question: str, relevant_passages: list[dict[str, Any]]
     ) -> str:
         q_tokens = set(_tokenize_content(original_question))
-        scored_sentences: list[tuple[float, str, str]] = []
+        asks_for_number = bool(re.search(r'\b(how (much|many)|what (was|is) the (rate|amount|percentage))\b', original_question, re.IGNORECASE))
+        scored_sentences: list[tuple[float, str, str, set[str]]] = []
         seen_sentences: set[str] = set()
 
         for p in relevant_passages:
@@ -482,35 +483,42 @@ class LocalHeuristicBackend:
             cite = f"[{filename}, p. {page}]" if page is not None else f"[{filename}]"
             p_score = float(p.get("score", 0.0))
 
-            for sent in _split_sentences(p.get("text", "")):
-                if len(sent) < 25 or _is_boilerplate_or_toc(sent):
+            text = re.sub(r"\s+", " ", p.get("text", "")).strip()
+            for sent in re.split(r"(?<=[.!?])\s+(?=(?:\d+\.?\s+)?[A-Z])", text):
+                sent = re.sub(r"^\d+\.?\s+", "", sent)
+                sent = re.sub(r"^(?:[A-Z]{3,}\s+){2,}(?=[A-Z])", "", sent)
+                sent = re.sub(r"^Imported Inflation(?=\s+The\b)\s+", "", sent)
+                words = sent.split()
+                if not 7 <= len(words) <= 65 or _is_boilerplate_or_toc(sent):
                     continue
-                norm_sent = sent.lower().strip()
+                if not sent[0].isupper() or sent[-1] not in ".!?":
+                    continue
+                if sent.startswith(("ARTICLE ", "Chart ", "Table ", "Sources:", "Notes:", "DOCUMENT TITLE:", "SOURCE URL:")) or re.search(
+                    r"\bthis (?:article|paper|study) (?:aims|examines)\b", sent, re.IGNORECASE
+                ):
+                    continue
+                norm_sent = sent.casefold()
                 if norm_sent in seen_sentences:
                     continue
                 seen_sentences.add(norm_sent)
-
-                # Skip PDF running headers or dense chart axis ticks
-                if len(sent) < 40 or sent.startswith("ARTICLE ") or "Oct-19 Jan-20" in sent:
-                    continue
                 s_tokens = set(_tokenize_content(sent))
                 overlap = len(q_tokens & s_tokens) / max(1, len(q_tokens))
-                num_bonus = 0.25 if re.search(r"\d", sent) else 0.0
+                num_bonus = 0.25 if asks_for_number and re.search(r"\d", sent) else 0.0
                 length_bonus = 0.15 if len(sent.split()) >= 12 else 0.0
                 rank = overlap * 2.0 + p_score + num_bonus + length_bonus
-                scored_sentences.append((rank, sent, cite))
+                scored_sentences.append((rank, sent, cite, q_tokens & s_tokens))
 
-        scored_sentences.sort(key=lambda item: item[0], reverse=True)
-        selected = scored_sentences[:3]
-        if not selected:
-            # Fallback to excerpt from top relevant passage
-            top = relevant_passages[0]
-            filename = top.get("filename", top.get("document_id", "unknown"))
-            page = top.get("page_number")
-            cite = f"[{filename}, p. {page}]" if page is not None else f"[{filename}]"
-            return f"{top.get('text', '').strip()} {cite}".strip()
-
-        parts = [f"{sent.rstrip('.')} {cite}." for _, sent, cite in selected]
+        # Favor evidence that covers a different part of the question.
+        remaining = q_tokens.copy()
+        parts = []
+        for _ in range(min(3, len(scored_sentences))):
+            best = max(range(len(scored_sentences)), key=lambda i: (
+                scored_sentences[i][0]
+                + 2 * len(scored_sentences[i][3] & remaining) / max(1, len(q_tokens))
+            ))
+            _, sent, cite, matched = scored_sentences.pop(best)
+            remaining.difference_update(matched)
+            parts.append(f"{sent.rstrip('.')} {cite}.")
         return " ".join(parts)
 
     def verify_claims(

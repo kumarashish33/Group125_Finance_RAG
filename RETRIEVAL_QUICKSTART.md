@@ -57,7 +57,7 @@ After installing the Python dependencies, run this from the project root. The fi
 & $python ingestion_retrieval.py query --store indexes/finance-approved.zip --k 5 "How did the drivers of imported inflation shift from the COVID-19 pandemic to the West Asia conflict?"
 ```
 
-The included index has 4,164 chunks from 11 PDFs, four original charts, and four TXT summaries. Tesseract is needed when running OCR tests or rebuilding from source documents. To integrate the existing bundle into the application, see [Integrate with the application](#7-integrate-with-the-application).
+The included index has 4,151 chunks from 11 PDFs, four original charts, and four TXT summaries. Tesseract is needed when running OCR tests or rebuilding from source documents. To integrate the existing bundle into the application, see [Integrate with the application](#7-integrate-with-the-application).
 
 ## 4. Run the synthetic smoke test
 
