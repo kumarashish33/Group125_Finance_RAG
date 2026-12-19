@@ -30,7 +30,7 @@ Then open **`http://localhost:3000`** (or click **Open in Browser** on port `300
 
 The UI accepts multiple `.pdf`, `.txt`, `.png`, `.jpg`, and `.jpeg` files at once. The backend enforces a maximum of 10 files per request, 20 MiB per file, 50 MiB total per request, and 100 MiB cumulative per session. PDFs use embedded text where available and OCR for scanned pages; images use Tesseract OCR. Uploads are held as an in-memory FAISS index, isolated by an unguessable session ID, and combined at query time with the approved index. They do not modify the approved corpus or persist across backend restarts. Clear the session from the UI when finished. Do not upload confidential material to a shared deployment.
 
-The answer and audit panels are side by side on wide screens and stack on mobile. Workflow states stream during a query. JSON export includes this browser session's query responses and aggregate rewrite, relevance-filtering, and claim-verification counts.
+The answer and audit panels are side by side on wide screens and stack on mobile. Workflow states stream during a query. After a response, use Export CSV, Export PDF, or Export JSON to download the current session. CSV contains one row per audit event. PDF includes the answers, queries, grades, citations, state transitions, and claim checks. JSON also includes aggregate session counts.
 
 ## 4. Running Evaluation & Tests
 

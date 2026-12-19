@@ -107,6 +107,44 @@ def test_frontend_upload_proxy_preserves_multipart_and_session(monkeypatch) -> N
     assert b"brief.txt" in forwarded[0][3]
 
 
+def test_audit_csv_and_pdf_downloads() -> None:
+    import csv
+    import io
+    import json
+    import pymupdf
+
+    client = TestClient(frontend_server.create_frontend_app())
+    payload = [{
+        "question": "What about <inflation>?",
+        "status": "insufficient_evidence",
+        "answer": "Insufficient evidence.",
+        "confidence": "Low",
+        "confidence_rationale": "No supporting evidence.",
+        "audit_log": {
+            "original_query": "What about <inflation>?",
+            "max_retries": 2, "retries_used": 1, "latency_ms": 50,
+            "queries": [{"round": 1, "query": "Compare inflation rates", "is_rewrite": True}],
+            "verification": {"passed": False, "summary": "No supported claims."},
+        },
+    }]
+    result = client.post("/api/audit/csv", json=payload)
+    assert result.status_code == 200
+    assert result.headers["content-disposition"].endswith('.csv"')
+    rows = list(csv.DictReader(io.StringIO(result.content.decode("utf-8-sig"))))
+    assert rows[0]["event"] == "Response"
+    assert json.loads(rows[0]["details"])["question"] == payload[0]["question"]
+    assert rows[2]["round"] == "1"
+    result = client.post("/api/audit/pdf", json=payload)
+    assert result.status_code == 200
+    assert result.headers["content-type"] == "application/pdf"
+    with pymupdf.open(stream=result.content, filetype="pdf") as document:
+        rendered = " ".join(page.get_text(flags=pymupdf.TEXTFLAGS_TEXT & ~pymupdf.TEXT_PRESERVE_LIGATURES) for page in document)
+    assert "What about <inflation>?" in rendered
+    assert "Compare inflation rates" in rendered
+    assert "No supported claims." in rendered
+    assert client.post("/api/audit/pdf", json=[]).status_code == 422
+
+
 def test_evaluation_harness_runs_on_real_index() -> None:
     subset = [
         evaluate_rag.DEFAULT_EVAL_CASES[0],  # supported FIN-01

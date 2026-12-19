@@ -202,6 +202,8 @@ function showLiveTransition(transition) {
 function renderResponse(data) {
   state.lastResponse = data;
   el("export-btn").disabled = false;
+  el("export-csv-btn").disabled = false;
+  el("export-pdf-btn").disabled = false;
   el("result-area").classList.remove("hidden");
 
   const statusBadge = el("status-badge");
@@ -383,13 +385,36 @@ el("export-btn").addEventListener("click", () => {
     },
   };
   const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+  downloadAudit(blob, "json");
+});
+
+function downloadAudit(blob, format) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "rag_audit_session_report.json";
+  a.download = `rag_audit_session_report.${format}`;
   a.click();
-  URL.revokeObjectURL(url);
-});
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+for (const format of ["csv", "pdf"]) {
+  el(`export-${format}-btn`).addEventListener("click", async () => {
+    const status = el("audit-export-status");
+    try {
+      const responses = state.history.map((item) => item.response);
+      const response = await fetch(`/api/audit/${format}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(responses),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      downloadAudit(await response.blob(), format);
+      status.textContent = `${format.toUpperCase()} report downloaded.`;
+    } catch (error) {
+      status.textContent = `Audit export failed (${error.message}).`;
+    }
+  });
+}
 
 el("upload-btn").addEventListener("click", uploadSelectedFiles);
 el("clear-uploads-btn").addEventListener("click", clearUploadedSession);

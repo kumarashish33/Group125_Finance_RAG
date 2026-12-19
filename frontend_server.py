@@ -6,13 +6,16 @@ import argparse
 import json
 import os
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Literal, Optional
 import urllib.error
 import urllib.request
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 import uvicorn
+
+from audit_export import audit_csv, audit_pdf
+from rag_schemas import RAGResponse
 
 
 FRONTEND_DIR = Path(__file__).resolve().parent / "frontend"
@@ -66,6 +69,20 @@ def create_frontend_app(
     @frontend_app.get("/app.js")
     def script() -> FileResponse:
         return FileResponse(FRONTEND_DIR / "app.js", media_type="application/javascript")
+
+    @frontend_app.post("/api/audit/{file_format}")
+    def export_audit(file_format: Literal["csv", "pdf"], responses: list[RAGResponse]) -> Response:
+        if not responses:
+            raise HTTPException(status_code=422, detail="Run a query before exporting an audit report.")
+        render, media_type = {
+            "csv": (audit_csv, "text/csv"),
+            "pdf": (audit_pdf, "application/pdf"),
+        }[file_format]
+        return Response(
+            render(responses),
+            media_type=media_type,
+            headers={"Content-Disposition": f'attachment; filename="rag_audit_session_report.{file_format}"'},
+        )
 
     @frontend_app.get("/api/health")
     def proxy_health() -> JSONResponse:
