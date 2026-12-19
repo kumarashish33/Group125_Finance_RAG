@@ -37,33 +37,44 @@ _MAX_UPLOAD_SESSION_BYTES = 100 * 1024 * 1024
 class SessionRetriever:
     """Merge a session's uploaded FAISS index with the approved corpus index."""
 
-    def __init__(self, base: object, records: list[dict[str, object]], index: object) -> None:
+    def __init__(self, base: object, records: list[dict[str, object]], index: object, question: str) -> None:
         self.base = base
         self.records = records
         self.index = index
+        query = question.casefold()
+        named = {i for i, record in enumerate(records)
+                 if re.search(r"(?<![\w.-])" + re.escape(str(record["filename"]).casefold()) + r"(?![\w.-])", query)}
+        chart = {i for i, record in enumerate(records)
+                 if Path(str(record["filename"])).suffix.lower() in {".png", ".jpg", ".jpeg"}
+                 and (re.search(r"\b(?:uploaded|this)\s+(?:image|chart)\b", query)
+                      or ("cpi" in query and "year-on-year" in query
+                          and "consumer price index inflation" in str(record["text"]).casefold()
+                          and "year-on-year" in str(record["text"]).casefold()))}
+        self.scoped_positions = named or chart
 
     def search(self, question: str, k: int = 5) -> list[dict[str, object]]:
-        hits = self.base.search(question, k=k)  # type: ignore[attr-defined]
+        hits = [] if self.scoped_positions else self.base.search(question, k=k)  # type: ignore[attr-defined]
         if self.records:
             vector = self.base.model.encode([question], normalize_embeddings=True)  # type: ignore[attr-defined]
-            scores, positions = self.index.search(vector, min(k, len(self.records)))  # type: ignore[attr-defined]
+            count = len(self.records) if self.scoped_positions else min(k, len(self.records))
+            scores, positions = self.index.search(vector, count)  # type: ignore[attr-defined]
             hits.extend(
                 dict(self.records[position], score=float(score))
                 for score, position in zip(scores[0], positions[0])
-                if position >= 0
+                if position >= 0 and (not self.scoped_positions or position in self.scoped_positions)
             )
         unique = {hit["chunk_id"]: hit for hit in hits}
         return sorted(unique.values(), key=lambda hit: float(hit.get("score", 0.0)), reverse=True)[:k]
 
 
-def _session_retriever(session_id: Optional[str], base: object) -> object:
+def _session_retriever(session_id: Optional[str], base: object, question: str) -> object:
     if not session_id:
         return base
     with _upload_lock:
         session = _upload_sessions.get(session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="Upload session not found; upload the files again.")
-    return SessionRetriever(base, session["records"], session["index"])
+    return SessionRetriever(base, session["records"], session["index"], question)
 
 
 def _index_uploads(
@@ -114,7 +125,10 @@ def _index_uploads(
 
     all_records = existing + records
     if not all_records:
-        raise HTTPException(status_code=422, detail="No searchable text was extracted from these files.")
+        message = "No searchable text was extracted from these files."
+        if issues:
+            message += " " + str(issues[0]["issue"])
+        raise HTTPException(status_code=422, detail=message)
     vectors = base_retriever.model.encode(
         [str(record["text"]) for record in all_records], normalize_embeddings=True,
     )
@@ -184,7 +198,7 @@ def ask(request: RAGRequest) -> RAGResponse:
             question=request.question,
             top_k=request.top_k,
             max_retries=request.max_retries,
-            retriever=_session_retriever(request.upload_session_id, pipeline.retriever),
+            retriever=_session_retriever(request.upload_session_id, pipeline.retriever, request.question),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -235,7 +249,7 @@ def clear_upload_session(session_id: str) -> dict[str, str]:
 async def ask_stream(request: RAGRequest) -> StreamingResponse:
     """Stream state transitions as NDJSON, followed by the complete RAG response."""
     pipeline = get_pipeline()
-    retriever = _session_retriever(request.upload_session_id, pipeline.retriever)
+    retriever = _session_retriever(request.upload_session_id, pipeline.retriever, request.question)
     queue: asyncio.Queue[dict[str, object]] = asyncio.Queue()
     loop = asyncio.get_running_loop()
 

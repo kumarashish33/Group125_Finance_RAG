@@ -32,6 +32,10 @@ The UI accepts multiple `.pdf`, `.txt`, `.png`, `.jpg`, and `.jpeg` files at onc
 
 The answer and audit panels are side by side on wide screens and stack on mobile. Workflow states stream during a query. After a response, use Export CSV, Export PDF, or Export JSON to download the current session. CSV contains one row per audit event. PDF includes the answers, queries, grades, citations, state transitions, and claim checks. JSON also includes aggregate session counts.
 
+On Windows the backend can find Tesseract in standard installation locations. If you installed it in a custom location, set `TESSERACT_CMD` to the executable path before starting the backend.
+
+To ask about a specific upload, include its filename in the question. For example, upload `Image 2.png` and ask which CPI series appear in its legend. The audit log identifies the uploaded image as the evidence source.
+
 ## 4. Running Evaluation & Tests
 
 **Run the Member 4 evaluation benchmark:**

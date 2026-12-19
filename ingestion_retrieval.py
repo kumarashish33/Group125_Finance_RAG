@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import unicodedata
@@ -23,10 +24,33 @@ def load_encoder(name):
     return SentenceTransformer(name, device="cpu")
 
 
+def resolve_tesseract(command):
+    """Resolve the default executable without changing the process environment."""
+    if command != "tesseract":
+        return command
+    configured = os.environ.get("TESSERACT_CMD")
+    if configured:
+        return configured
+    installed = shutil.which(command)
+    if installed:
+        return installed
+    if os.name == "nt":
+        for variable in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)", "LOCALAPPDATA"):
+            root = os.environ.get(variable)
+            if root:
+                directory = Path(root)
+                if variable == "LOCALAPPDATA":
+                    directory /= "Programs"
+                candidate = directory / "Tesseract-OCR" / "tesseract.exe"
+                if candidate.is_file():
+                    return str(candidate)
+    raise FileNotFoundError("Tesseract OCR was not found. Install it or set TESSERACT_CMD to its executable path.")
+
+
 def ocr(command, language, *, path=None, png=None):
     source = str(path) if path is not None else "stdin"
     result = subprocess.run(
-        [command, source, "stdout", "-l", language],
+        [resolve_tesseract(command), source, "stdout", "-l", language],
         input=png, capture_output=True, timeout=90,
     )
     if result.returncode:

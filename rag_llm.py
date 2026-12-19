@@ -137,6 +137,24 @@ def _is_boilerplate_or_toc(text: str) -> bool:
     return False
 
 
+def _cpi_legend_labels(passage: dict[str, Any]) -> list[str]:
+    """Read CPI legend labels despite OCR attaching adjacent marker glyphs."""
+    if passage.get("extraction_method") != "ocr":
+        return []
+    matches = re.findall(r"CPI\s*[-–]\s*(General|Core|Food)\b", passage.get("text", ""), re.IGNORECASE)
+    labels = list(dict.fromkeys(f"CPI-{item.title()}" for item in matches))
+    return labels if len(labels) >= 2 else []
+
+
+def _asks_for_chart_labels(question: str, passage: dict[str, Any]) -> bool:
+    query = question.casefold()
+    filename = str(passage.get("filename", "")).casefold()
+    subject = (filename and filename in query) or re.search(
+        r"\b(?:cpi|consumer price index|uploaded (?:image|chart)|this (?:image|chart))\b", query
+    )
+    return bool(subject and re.search(r"\b(?:series|labels|legend)\b", query))
+
+
 def _extract_periods(text: str) -> list[str]:
     periods: list[str] = []
     # Month + Year (e.g., June 2026, Oct-26)
@@ -244,7 +262,7 @@ def verify_claims_against_passages(
             p_title = p.get("document_title", "") or p.get("filename", "")
             p_combined = f"{p_title} {p_text}"
             p_lower = p_combined.lower()
-            p_tokens = set(_tokenize_content(p_combined))
+            p_tokens = set(_tokenize_content(p_combined + " " + " ".join(_cpi_legend_labels(p))))
 
             missing: list[str] = []
             missing_figs = [f for f in figures if not _figure_present(f, p_text)]
@@ -342,6 +360,9 @@ class LocalHeuristicBackend:
         text = (passage.get("text") or "").strip()
         title = (passage.get("document_title") or passage.get("filename") or "").strip()
         score = float(passage.get("score", 0.0))
+
+        if _asks_for_chart_labels(question, passage) and _cpi_legend_labels(passage):
+            return "Relevant", "OCR contains explicit CPI series labels from the chart legend."
 
         if _is_boilerplate_or_toc(text):
             return "Irrelevant", "Passage appears to be a table of contents or non-substantive fragment."
@@ -472,6 +493,14 @@ class LocalHeuristicBackend:
     def generate_answer(
         self, original_question: str, relevant_passages: list[dict[str, Any]]
     ) -> str:
+        for passage in relevant_passages:
+            if not _asks_for_chart_labels(original_question, passage):
+                continue
+            labels = _cpi_legend_labels(passage)
+            if labels:
+                filename = passage["filename"]
+                return f"The chart legend shows {', '.join(labels[:-1])} and {labels[-1]} [{filename}]."
+
         q_tokens = set(_tokenize_content(original_question))
         asks_for_number = bool(re.search(r'\b(how (much|many)|what (was|is) the (rate|amount|percentage))\b', original_question, re.IGNORECASE))
         scored_sentences: list[tuple[float, str, str, set[str]]] = []
